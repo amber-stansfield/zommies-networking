@@ -29,7 +29,7 @@ public class serverManager : NetworkBehaviour
 {
     [SerializeField] TextMeshProUGUI joinCodeDisplay;
     [SerializeField] TMP_InputField joinCodeInput;
-    private NetworkManager m_NetworkManager;
+    //private NetworkManager m_NetworkManager;
     [SerializeField] TMP_InputField usernameInput;
     [SerializeField] TextMeshProUGUI inGameUserList;
 
@@ -38,7 +38,6 @@ public class serverManager : NetworkBehaviour
     [SerializeField] GameObject mainMenuHolder;
     [SerializeField] GameObject subMenuHolder;
 
-    [SerializeField] GameObject playerData;
 
     [SerializeField] Transform colourSelection, exampleImage;
 
@@ -50,7 +49,7 @@ public class serverManager : NetworkBehaviour
         public ulong clientID;
         public Color Colour;
     }
-    Dictionary<ulong, PlayerData> players = new();
+    [SerializeField] public  Dictionary<ulong, PlayerData> players = new();
 
     //public bool raceInProgress;
     //public GameObject raceStartDude;
@@ -60,7 +59,7 @@ public class serverManager : NetworkBehaviour
     //public Dictionary<int, string> names = new Dictionary<int, string>();
     private void Awake()
     {
-        m_NetworkManager = GetComponent<NetworkManager>();
+        //m_NetworkManager = GetComponent<NetworkManager>();
 
     }
 
@@ -194,7 +193,7 @@ public class serverManager : NetworkBehaviour
             Colour = colour
         };
 
-        Debug.Log($" utter gaming {players[senderId].clientID}");
+        Debug.Log($" utter gaming {players[senderId].clientID}, {players[senderId].name}, {players[senderId].Colour}");
         sendPlayerList();
     }
 
@@ -384,15 +383,15 @@ public class serverManager : NetworkBehaviour
     //{
 
     //}
-    private void statusLabels()
-    {
-        var mode = m_NetworkManager.IsHost ?
-            "Host" : m_NetworkManager.IsServer ? "Server" : "Client";
+    //private void statusLabels()
+    //{
+    //    var mode = m_NetworkManager.IsHost ?
+    //        "Host" : m_NetworkManager.IsServer ? "Server" : "Client";
 
-        GUILayout.Label("Transport: " +
-            m_NetworkManager.NetworkConfig.NetworkTransport.GetType().Name);
-        GUILayout.Label("Mode: " + mode);
-    }
+    //    GUILayout.Label("Transport: " +
+    //        m_NetworkManager.NetworkConfig.NetworkTransport.GetType().Name);
+    //    GUILayout.Label("Mode: " + mode);
+    //}
 
 
     public void selectOrange()

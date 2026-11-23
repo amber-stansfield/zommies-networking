@@ -26,7 +26,7 @@ public class camera : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-
+        if (Cursor.visible == true) { return; }
         playerObjTransform.rotation *= Quaternion.Euler(0, Input.GetAxis("Mouse X"), 0);
 
         transform.position = Vector3.SmoothDamp(transform.position,followPos.position, ref camSmoothVelocity, 0.1f);

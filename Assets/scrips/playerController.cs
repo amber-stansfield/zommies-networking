@@ -22,7 +22,7 @@ public class playerGamer : NetworkBehaviour
 
 
 
-    [SerializeField] KeyCode forward, backward, left, right, sprint, crouch, jump;
+    [SerializeField] KeyCode forward, backward, left, right, sprint, crouch, jump, openChat;
     [SerializeField] int startingHealth;
     [SerializeField] Transform cameraPos, CameraGunPos;
     [SerializeField] bool crouchPressed, isVulerable;
@@ -101,6 +101,23 @@ public class playerGamer : NetworkBehaviour
     {
         if (!IsOwner) { return; }
         healthUpdate();
+        if (Input.GetKeyDown(openChat))
+        {
+            Debug.Log("glipper");
+            if (UnityEngine.Cursor.visible)
+            {
+                movementEnabled = true;
+                UnityEngine.Cursor.visible = false;
+                UnityEngine.Cursor.lockState = CursorLockMode.Locked;
+            }
+            else
+            {
+                movementEnabled = false;
+                UnityEngine.Cursor.visible = true;
+                UnityEngine.Cursor.lockState = CursorLockMode.Confined;
+            }
+
+        }
         if (movementEnabled)
         {
             processInput();
@@ -326,6 +343,7 @@ public class playerGamer : NetworkBehaviour
             axisPriority[3] = true;
             axisPriority[2] = false;
         }
+
 
         // if opposing directions are both pressed prioritise the newest input
         if ((Input.GetKey(forward) && !Input.GetKey(backward)) || (Input.GetKey(forward) && Input.GetKey(backward) && axisPriority[0]))
