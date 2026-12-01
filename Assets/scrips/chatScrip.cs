@@ -78,7 +78,7 @@ public class chatScrip : NetworkBehaviour
         {
             moveMessagesBack();
 
-            messages[maxMessages-1] = $"<color=newColour>{name}: <color=#ffffff>{message}";
+            messages[maxMessages-1] = $"<color={newColour}>{name}: <color=#ffffff>{message}";
         }
         else
         {

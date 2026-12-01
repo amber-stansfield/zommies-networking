@@ -3,6 +3,7 @@ using Unity.Netcode;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.Animations.Rigging;
+using UnityEngine.InputSystem;
 
 public class gun : NetworkBehaviour
 {
@@ -18,6 +19,8 @@ public class gun : NetworkBehaviour
 
     public Transform leftHandIkTarget;
     public Transform rightHandIkTarget;
+
+    public Transform barrel;
 
     private Animator animator;
 
@@ -49,15 +52,28 @@ public class gun : NetworkBehaviour
 
         this.transform.parent.rotation = gunPos.transform.rotation;
 
-        if (Input.GetKeyDown(KeyCode.I) && adsPos < 0.03f && (owner.transform.parent.GetComponent<NetworkObject>().OwnerClientId == NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<NetworkObject>().OwnerClientId))
+        if ((owner.transform.parent.GetComponent<NetworkObject>().OwnerClientId == NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<NetworkObject>().OwnerClientId))
         {
-            //animator.ResetTrigger("inspect");
-            //animator.enabled = true;
-            //animator.SetTrigger("inspect");
-            startAnimationServerRpc("inspect");
-            
+            if (Input.GetKeyDown(KeyCode.I) && adsPos < 0.03f)
+            {
+                //animator.ResetTrigger("inspect");
+                //animator.enabled = true;
+                //animator.SetTrigger("inspect");
+                startAnimationServerRpc("inspect");
+            }
+            else if (Input.GetMouseButton(0))
+            {
+                startAnimationServerRpc("shoot");
+                
+            }
         }
+       
 
+    }
+
+    private void OnDrawGizmos()
+    {
+        Gizmos.DrawRay(barrel.position, barrel.right);
     }
 
 

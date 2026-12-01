@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Unity.Netcode;
 using UnityEngine;
@@ -18,7 +19,14 @@ public class lookAtPlayer : NetworkBehaviour
     {
         if (!IsOwner)
         {
-            this.transform.LookAt(NetworkManager.Singleton.LocalClient.PlayerObject.transform.GetChild(1).transform.position);
+            try
+            {
+                this.transform.LookAt(NetworkManager.Singleton.LocalClient.PlayerObject.transform.GetChild(1).transform.position);
+            }
+            catch (NullReferenceException)
+            {
+                Debug.Log("no other player to look at");
+            }
         }
     }
 }

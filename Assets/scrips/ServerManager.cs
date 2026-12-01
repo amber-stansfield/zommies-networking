@@ -6,9 +6,11 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using TMPro;
+using Unity.Android.Gradle;
 using Unity.Collections;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Networking.Transport;
 using Unity.Networking.Transport.Relay;
 using Unity.Services.Authentication;
 using Unity.Services.Core;
@@ -38,15 +40,20 @@ public class serverManager : NetworkBehaviour
     [SerializeField] GameObject mainMenuHolder;
     [SerializeField] GameObject subMenuHolder;
 
+    private string joinCode;
+
+    private bool gameInProgress;
+
+    [SerializeField] TMP_Text errorMessageText;
 
     [SerializeField] Transform colourSelection, exampleImage;
 
     public Color selectedColour = new Color(0, 0, 0);
 
-    public class PlayerData
+    public struct PlayerData
     {
         public string name;
-        public ulong clientID;
+        public string clientID;
         public Color Colour;
     }
     [SerializeField] public  Dictionary<ulong, PlayerData> players = new();
@@ -60,7 +67,7 @@ public class serverManager : NetworkBehaviour
     private void Awake()
     {
         //m_NetworkManager = GetComponent<NetworkManager>();
-
+        usernameInput.text = "";
     }
 
     private async void Start()
@@ -81,7 +88,7 @@ public class serverManager : NetworkBehaviour
 
     public async void JoinRelay()
     {
-        if (usernameInput.text == null || usernameInput.text.Length < 3 || usernameInput.text.Length > 10 || selectedColour == new Color(0, 0, 0))
+        if (!checkValidStart())
         {
             return;
         }
@@ -91,19 +98,49 @@ public class serverManager : NetworkBehaviour
 
         await AuthenticationService.Instance.UpdatePlayerNameAsync(usernameInput.text);
         string playerName = AuthenticationService.Instance.PlayerName.Substring(0, AuthenticationService.Instance.PlayerName.Length - 6);
-        Debug.Log($"clap {playerName}");
+        Debug.Log($"clap {playerName}, {AuthenticationService.Instance.PlayerId}");
         StartCoroutine(addPlayer(playerName));
+        
         //AddToUserListServerRpc();
     }
 
+    [Rpc(SendTo.Server,InvokePermission = RpcInvokePermission.Everyone)]
+    void spawnNewPlayerRpc(ulong clientId, RpcParams rpcParams = default)
+    {
+        Debug.Log($"spawning new player {clientId}");
+        GameObject playerInstance = Instantiate(playerPrefab);
+        NetworkObject networkObject = playerInstance.GetComponent<NetworkObject>();
+        Debug.Log(networkObject);
+        networkObject.SpawnAsPlayerObject(clientId);
+        SetNamePlatesServerRpc();
+    }
+
+    [Rpc(SendTo.Server,InvokePermission = RpcInvokePermission.Everyone)]
+    void checkLobbyStatusServerRpc(RpcParams rpcParams = default)
+    {
+        checkLobbyStatusClientRpc(gameInProgress, rpcParams.Receive.SenderClientId);
+    }
+
+    [Rpc(SendTo.Owner,InvokePermission = RpcInvokePermission.Owner)]
+    void checkLobbyStatusClientRpc(bool inProgress,ulong id)
+    {
+        gameInProgress = inProgress;
+        if (gameInProgress)
+        {
+
+            spawnNewPlayerRpc(id);
+            Debug.Log("gameInProgress :)");
+        }
+    }
 
     public async void StartRelay()
     {
-        if (usernameInput.text == null || usernameInput.text.Length < 3 || usernameInput.text.Length > 10)
+        if (!checkValidStart())
         {
             return;
         }
-        string joinCode = await StartHostWithRelay();
+
+        joinCode = await StartHostWithRelay();
         joinCodeDisplay.text = joinCode;
         mainMenuHolder.SetActive(false);
         startButton.SetActive(true);
@@ -112,7 +149,7 @@ public class serverManager : NetworkBehaviour
         string playerName = AuthenticationService.Instance.PlayerName.Substring(0, AuthenticationService.Instance.PlayerName.Length - 6);
         players[NetworkManager.Singleton.LocalClientId] = new PlayerData
         {
-            clientID = NetworkManager.Singleton.LocalClientId,
+            clientID = AuthenticationService.Instance.PlayerId,
             name = playerName,
             Colour = selectedColour
         };
@@ -126,7 +163,7 @@ public class serverManager : NetworkBehaviour
         Allocation allocation = await RelayService.Instance.CreateAllocationAsync(maxConnections);
         var relayServerData = allocation.ToRelayServerData("udp");
         NetworkManager.Singleton.GetComponent<UnityTransport>().SetRelayServerData(relayServerData);
-        string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
+        joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
         await AuthenticationService.Instance.UpdatePlayerNameAsync(usernameInput.text);
 
         //players[NetworkManager.Singleton.LocalClientId] = new PlayerData
@@ -140,19 +177,38 @@ public class serverManager : NetworkBehaviour
         return NetworkManager.Singleton.StartHost() ? joinCode : null;
     }
 
-    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-    void updateInGameUserlistServerRpc(string name)
+    bool checkValidStart()
     {
-        inGameUserList.text += name;
-        updateInGameUserlistClientRpc(name);
-    }
-    [ClientRpc]
-    void updateInGameUserlistClientRpc(string name)
-    {
-        inGameUserList.text += name;
+        if (usernameInput.text == "" || usernameInput.text == null)
+        {
+
+            errorMessageText.color = Color.red;
+            errorMessageText.text = "please enter an name";
+            return false;
+        }
+        else if (usernameInput.text.Length < 3 || usernameInput.text.Length > 10)
+        {
+
+            errorMessageText.color = Color.red;
+            errorMessageText.text = "name must be between 3 and 10 characters long";
+            return false;
+        }
+        else if (selectedColour == new Color(0, 0, 0))
+        {
+
+            errorMessageText.color = Color.red;
+            errorMessageText.text = "please choose a colour";
+            return false;
+        }
+        else
+        {
+            errorMessageText.color = Color.lightGreen;
+            errorMessageText.text = "your did it :)";
+            return true;
+        }
     }
 
-    private async Task<bool> StartClientWithRelay(string joinCode)
+private async Task<bool> StartClientWithRelay(string joinCode)
     {
         JoinAllocation joinAllocation = await RelayService.Instance.JoinAllocationAsync(joinCode);
         var relayServerData = joinAllocation.ToRelayServerData("udp");
@@ -177,18 +233,23 @@ public class serverManager : NetworkBehaviour
         }
 
         //askforConnectedClientsServerRpc(input);
-        AddUserDataServerRpc(name, selectedColour);
+        AddUserDataServerRpc(name, selectedColour, AuthenticationService.Instance.PlayerId);
+        if (!IsHost && !IsServer)
+        {
+
+            checkLobbyStatusServerRpc();
+        }
     }
 
     //[ServerRpc(RequireOwnership = false)]
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-    void AddUserDataServerRpc(string name, Color colour, RpcParams rpcParams = default)
+    void AddUserDataServerRpc(string name, Color colour,string playerId, RpcParams rpcParams = default)
     {
         ulong senderId = rpcParams.Receive.SenderClientId;
 
         players[senderId] = new PlayerData
         {
-            clientID = senderId,
+            clientID = playerId,
             name = name,
             Colour = colour
         };
@@ -201,9 +262,10 @@ public class serverManager : NetworkBehaviour
     {
         ulong[] ids = players.Keys.ToArray();
         FixedString32Bytes[] names = players.Values.Select(x => new FixedString32Bytes(x.name)).ToArray();
+        FixedString32Bytes[] playerIds = players.Values.Select(x => new FixedString32Bytes(x.clientID)).ToArray();
         Color[] colours = players.Values.Select(x => x.Colour).ToArray();
 
-        RebuildPlayerListRpc(ids, names, colours);
+        RebuildPlayerListRpc(ids, names, colours, playerIds);
 
     }
     
@@ -228,7 +290,7 @@ public class serverManager : NetworkBehaviour
     //}
 
     [Rpc(SendTo.Everyone)]
-    void RebuildPlayerListRpc(ulong[] ids, FixedString32Bytes[] names, Color[] colours)
+    void RebuildPlayerListRpc(ulong[] ids, FixedString32Bytes[] names, Color[] colours, FixedString32Bytes[] playerIds)
     {
         players.Clear();
         
@@ -237,7 +299,7 @@ public class serverManager : NetworkBehaviour
         {
             players[ids[i]] = new PlayerData
             {
-                clientID = ids[i],
+                clientID = playerIds[i].ToString(),
                 name = names[i].ToString(),
                 Colour = colours[i]
             };
@@ -317,7 +379,7 @@ public class serverManager : NetworkBehaviour
             Debug.Log($" what poppin {/*NetworkManager.Singleton */players[OwnerClientId].name /*transform.GetChild(0).GetComponentInChildren<TMP_Text>().text*/}");
             i++;
         }
-
+        gameInProgress = true;
         //GameObject raceStartObj = Instantiate(raceStartDude);
         //raceStartObj.GetComponent<NetworkObject>().Spawn();
 

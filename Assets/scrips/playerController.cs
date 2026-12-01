@@ -9,6 +9,7 @@ using UnityEditor.ShaderGraph;
 using UnityEngine;
 using UnityEngine.Animations.Rigging;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.UIElements;
 
@@ -22,13 +23,13 @@ public class playerGamer : NetworkBehaviour
 
 
 
-    [SerializeField] KeyCode forward, backward, left, right, sprint, crouch, jump, openChat;
+    [SerializeField] KeyCode forward, backward, left, right, sprint, crouch, jump, openChat, openGameMenu;
     [SerializeField] int startingHealth;
     [SerializeField] Transform cameraPos, CameraGunPos;
     [SerializeField] bool crouchPressed, isVulerable;
     [SerializeField] UnityEngine.UI.Image healthOverlayImage, sliderFillImage;
 
-    [SerializeField] GameObject leftArmRig, rightArmRig, armParent;
+    [SerializeField] GameObject leftArmRig, rightArmRig, armParent, mainUI, gameMenu;
 
 
     [SerializeField] Transform defaultLeftArmTarget, defaultRightArmTarget;
@@ -118,6 +119,18 @@ public class playerGamer : NetworkBehaviour
             }
 
         }
+
+        if (Input.GetKey(openGameMenu))
+        {
+            mainUI.gameObject.SetActive(false);
+            gameMenu.gameObject.SetActive(true);
+        }
+        else
+        {
+            mainUI.gameObject.SetActive(true);
+            gameMenu.gameObject.SetActive(false);
+        }
+
         if (movementEnabled)
         {
             processInput();
@@ -126,6 +139,20 @@ public class playerGamer : NetworkBehaviour
         }
 
     }
+
+    public void callDisconnect()
+    {
+        disconnectPlayerServerRpc(NetworkManager.Singleton.LocalClientId);
+    }
+
+    [ServerRpc]
+    void disconnectPlayerServerRpc(ulong id)
+    {
+        NetworkManager.Singleton.DisconnectClient(id);
+        SceneManager.LoadScene(0);
+    }
+
+
 
     protected bool OnIsServerAuthoritative()
     {
