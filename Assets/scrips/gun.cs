@@ -20,7 +20,13 @@ public class gun : NetworkBehaviour
     public Transform leftHandIkTarget;
     public Transform rightHandIkTarget;
 
+
+    private float maxShotDistance = 1000;
+
+    private int shotDamage = 20;
     public Transform barrel;
+
+    [SerializeField] LayerMask playerLayer;
 
     private Animator animator;
 
@@ -61,14 +67,27 @@ public class gun : NetworkBehaviour
                 //animator.SetTrigger("inspect");
                 startAnimationServerRpc("inspect");
             }
-            else if (Input.GetMouseButton(0))
+            else if (Input.GetMouseButtonDown(0))
             {
                 startAnimationServerRpc("shoot");
-                
+                shootRpc();
             }
         }
        
 
+    }
+
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
+    private void shootRpc()
+    {
+        Ray ray = new Ray(barrel.position, barrel.right);
+        if (Physics.Raycast(ray, out RaycastHit hit, maxShotDistance, playerLayer))
+        {
+            if (hit.transform.gameObject.CompareTag("player"))
+            {
+                hit.transform.GetComponent<playerGamer>().damage(shotDamage);
+            }
+        }
     }
 
     private void OnDrawGizmos()
