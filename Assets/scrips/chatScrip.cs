@@ -69,10 +69,13 @@ public class chatScrip : NetworkBehaviour
         Debug.Log($"senderID: {rpcParams.Receive.SenderClientId}, {serverInstance.name}");
         string name = serverInstance.players[rpcParams.Receive.SenderClientId].name;
         UnityEngine.Color colour = serverInstance.players[rpcParams.Receive.SenderClientId].Colour;
+
         string newColour = ColorUtility.ToHtmlStringRGB(colour);
         Debug.Log(message);
         if (message == null || message.Length <= 1 || message.Length >= 20) { return; }
+
         int messageCount = messages.Count(s => s != null);
+
         Debug.Log($"message arr length: {messages.Count(s => s != null)}");
         if (messageCount >= maxMessages)
         {
@@ -89,6 +92,7 @@ public class chatScrip : NetworkBehaviour
         //Debug.Log($"message list: {messages}");
         //}
         string tempMessage = null;
+
         for (int i = 0; i < messageCount + 1; i++)
         {
             tempMessage += $"{messages[i]} \n";

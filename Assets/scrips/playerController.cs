@@ -1,15 +1,21 @@
+using Mono.Cecil.Cil;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Net;
 using System.Security;
+using TMPro;
 using Unity.Mathematics;
 using Unity.Netcode;
+using Unity.Services.Authentication;
 using Unity.VisualScripting;
+using UnityEditor.PackageManager;
 using UnityEditor.ShaderGraph;
 using UnityEngine;
 using UnityEngine.Animations.Rigging;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
+using UnityEngine.SocialPlatforms.Impl;
 using UnityEngine.UI;
 using UnityEngine.UIElements;
 
@@ -18,7 +24,7 @@ public class playerGamer : NetworkBehaviour
 
     Vector2 move;
 
-    [SerializeField] float defaultMoveSpeed, maxSpeed, sprintMult, crouchMult, iFrames, regenDelay,
+    [SerializeField] float defaultMoveSpeed, maxSpeed, sprintMult, crouchMult, iFrames, regenDelay, defaultRegenDelay, respawnTime,
     defaultStamina, recoveryCoolDown, cameraBobSpeed, cameraBobAmplitude, health, timeSinceLastDamage;
 
 
@@ -29,13 +35,18 @@ public class playerGamer : NetworkBehaviour
     [SerializeField] bool crouchPressed, isVulerable;
     [SerializeField] UnityEngine.UI.Image healthOverlayImage, sliderFillImage;
 
-    [SerializeField] GameObject leftArmRig, rightArmRig, armParent, mainUI, gameMenu;
+    [SerializeField] GameObject leftArmRig, rightArmRig, armParent, mainUI, gameMenu, deadText;
 
+
+    ulong lastPlayerToDealDamage = 0;
 
     [SerializeField] Transform defaultLeftArmTarget, defaultRightArmTarget;
 
     [SerializeField] float regenSpeed;
     UnityEngine.UI.Slider slider;
+
+    [SerializeField] TMP_Text joinCodeText;
+    [SerializeField] TMP_Text scoreBoard;
 
     public bool down, movementEnabled;
 
@@ -45,6 +56,8 @@ public class playerGamer : NetworkBehaviour
     private bool recovering, Grounded, isSprinting, sprintPressed, jumpPressed, badRecovering;
 
     private Vector3 startingCameraLocalPos, playerVelocity;
+
+    private serverManager server; 
 
     private GameObject tempHit;
 
@@ -58,38 +71,42 @@ public class playerGamer : NetworkBehaviour
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
+        health = startingHealth;
+
+        regenDelay = defaultRegenDelay;
+        staminaTime = defaultStamina;
+        movementEnabled = true;
+        controller = GetComponent<CharacterController>();
+        startingControllerHeight = controller.height;
+        startingControllerRadius = controller.radius;
+        startingTransformHeight = transform.localScale.y;
 
         if (!IsOwner)
         {
-            //this.GetComponent<MeshRenderer>().material = null;
             return;
         }
 
         cameraGuy.gameObject.SetActive(true);
-        //cameraGuy.gameObject.GetComponent<camera>().enabled = true;
-        health = startingHealth;
 
-        staminaTime = defaultStamina;
-        movementEnabled = true;
-        controller = GetComponent<CharacterController>();
 
         slider = cameraGuy.GetComponentInChildren<UnityEngine.UI.Slider>();
 
         startingCameraLocalPos = cameraPos.localPosition;
 
-        startingControllerHeight = controller.height;
-        startingControllerRadius = controller.radius;
-        startingTransformHeight = transform.localScale.y;
+
 
     }
 
     public override void OnNetworkSpawn()
     {
+        server = FindAnyObjectByType<serverManager>();
+
         if (IsOwner)
         {
             cameraGuy.gameObject.SetActive(true);
             this.GetComponent<MeshRenderer>().enabled = false;
-            //nameholder.SetActive(false);
+            setJoinCodeTextRpc();
+            updateScoreBoardServerRpc();
         }
         else
         {
@@ -100,11 +117,12 @@ public class playerGamer : NetworkBehaviour
     // Update is called once per frame
     void Update()
     {
+        controller.Move(new Vector3(0, gravityMagnitude * Time.deltaTime, 0));
         if (!IsOwner) { return; }
         healthUpdate();
         if (Input.GetKeyDown(openChat))
         {
-            Debug.Log("glipper");
+            Debug.Log("chat opened");
             if (UnityEngine.Cursor.visible)
             {
                 movementEnabled = true;
@@ -140,6 +158,16 @@ public class playerGamer : NetworkBehaviour
 
     }
 
+    private void FixedUpdate()
+    {
+        updateScoreBoardServerRpc();
+    }
+
+    private void OnDisconnectedFromServer()
+    {
+        SceneManager.LoadScene(0);
+    }
+
     public void callDisconnect()
     {
         disconnectPlayerServerRpc(NetworkManager.Singleton.LocalClientId);
@@ -152,6 +180,18 @@ public class playerGamer : NetworkBehaviour
         SceneManager.LoadScene(0);
     }
 
+    [Rpc(SendTo.Server,InvokePermission = RpcInvokePermission.Everyone)]
+    void setJoinCodeTextRpc()
+    {
+        string temp = server.joinCode.ToString();
+        joinCodeText.text = temp;
+        setJoinCodeTextClientRpc(temp);
+    }
+    [ClientRpc]
+    void setJoinCodeTextClientRpc(string code)
+    {
+        joinCodeText.text = code;
+    }
 
 
     protected bool OnIsServerAuthoritative()
@@ -159,9 +199,29 @@ public class playerGamer : NetworkBehaviour
         return false;
     }
 
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    void updateScoreBoardServerRpc()
+    {
+        int i = 0;
+        string tempText = "";
+        foreach (var client in NetworkManager.Singleton.ConnectedClients)
+        {
+            string name = server.players[client.Key].name;
+            int score = server.players[client.Key].Score;
+            tempText += $"{name}:       {score}\n";
+            Debug.Log($"{name}: {score}");
+            
+            i++;
+        }
+        updateScoreBoardClientRpc(tempText);
+        scoreBoard.text = tempText;
+    }
 
-
-
+    [ClientRpc]
+    void updateScoreBoardClientRpc(string text)
+    {
+        scoreBoard.text = text;
+    }
 
 
     void healthUpdate()
@@ -183,31 +243,149 @@ public class playerGamer : NetworkBehaviour
 
         if (health <= 0 && !down)
         {
-            downed();
+            downedRpc();
+            server.addScoreRpc(lastPlayerToDealDamage);
+            
         }
     }
 
-    void downed()
+
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
+    void downedRpc()
     {
         down = true;
-        regenDelay = Mathf.Infinity;
-        controller.height = startingControllerHeight / 3;
-        controller.radius = startingControllerRadius * 4;
-        transform.localScale = new Vector3(transform.localScale.x, startingTransformHeight / 3, transform.localScale.z);
         movementEnabled = false;
+
+        if (heldItem != null)
+        {
+            dropItemServerRpc();
+        }
+        regenDelay = Mathf.Infinity;
+        if (IsOwner)
+        {
+            slider.transform.gameObject.SetActive(false);
+            deadText.SetActive(true);
+        }
+        
+        foreach (var mat in this.GetComponentsInChildren<MeshRenderer>())
+        {
+            try
+            {
+                mat.material.SetFloat("_downState", 1.0f);
+                break;
+            }
+            catch
+            {
+
+            }
+        }
+
+        controller.height = startingControllerHeight / 3;
+        controller.radius = startingControllerRadius * 2;
+        controller.center = new Vector3(0,-0.9f,0);
+        transform.localScale = new Vector3(transform.localScale.x, startingTransformHeight / 4, transform.localScale.z);
+        StartCoroutine(respawnTimer());
     }
 
-    public void damage(int damage)
+    public void damage(int damage, float invulnTime,ulong playerID)
     {
         if (isVulerable)
         {
+            setLastPlayerToDealDamageRpc(playerID);
+            iFrames = invulnTime;
             isVulerable = false;
             health -= damage;
             timeSinceLastDamage = 0;
             Invoke(nameof(resetVulnerability),iFrames);
+        }
+
+    }
+
+    [Rpc(SendTo.Server,InvokePermission = RpcInvokePermission.Everyone)]
+    void setLastPlayerToDealDamageRpc(ulong playerID)
+    {
+        lastPlayerToDealDamage = playerID;
+    }
+
+
+    public void damage(int damage, float invulnTime)
+    {
+        if (isVulerable)
+        {
+
+            iFrames = invulnTime;
+            isVulerable = false;
+            health -= damage;
+            timeSinceLastDamage = 0;
+            Invoke(nameof(resetVulnerability), iFrames);
             //StartCoroutine(resetVulnerability());
         }
 
+    }
+
+    void respawn()
+    {
+
+        health = startingHealth;
+        regenDelay = defaultRegenDelay;
+
+        foreach (var mat in this.GetComponentsInChildren<MeshRenderer>())
+        {
+            try
+            {
+                mat.material.SetFloat("_downState", 0.0f);
+                break;
+            }
+            catch
+            {
+
+            }
+        }
+
+
+        controller.height = startingControllerHeight;
+        controller.radius = startingControllerRadius;
+        controller.center = new Vector3(0,0,0);
+        transform.localScale = new Vector3(transform.localScale.x, startingTransformHeight, transform.localScale.z);
+
+        if (IsOwner)
+        {
+            slider.transform.gameObject.SetActive(true);
+            deadText.SetActive(false);
+        }
+
+        down = false;
+        movementEnabled = true;
+        respawnPlayerServerRpc();
+
+
+    }
+
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void respawnPlayerServerRpc(RpcParams rpcParams = default)
+    {
+        ulong player = rpcParams.Receive.SenderClientId;
+        Vector3 pos = server.environment.spawnPoints[UnityEngine.Random.Range(0, 4)].transform.position;
+        Vector3 newPos = pos - transform.position;
+        newPos.y = 0;
+
+        controller.SimpleMove(newPos);
+        respawnPlayerClientRpc(newPos);
+
+    }
+
+    [ClientRpc]
+    void respawnPlayerClientRpc(Vector3 newPos)
+    {
+        controller.Move(newPos);
+
+    }
+
+    IEnumerator respawnTimer()
+    {
+        yield return new WaitForSeconds(respawnTime);
+        respawn();
     }
 
     void resetVulnerability()
@@ -269,7 +447,6 @@ public class playerGamer : NetworkBehaviour
 
 
             cameraBobOffset =  math.remap(1, -1, cameraBobAmplitude, -cameraBobAmplitude, Mathf.Sin(Time.time * cameraBobSpeed * moveSpeed));
-            //cameraBobOffset = Mathf.Clamp(cameraBobOffset, -cameraBobAmplitude, cameraBobAmplitude);
             cameraPos.localPosition = new Vector3(cameraPos.localPosition.x, cameraPos.localPosition.y + cameraBobOffset, cameraPos.localPosition.z);
 
         }
@@ -413,36 +590,17 @@ public class playerGamer : NetworkBehaviour
         }
     }
 
-    [Rpc(SendTo.Server,InvokePermission = RpcInvokePermission.Everyone)]
+    [Rpc(SendTo.Everyone,InvokePermission = RpcInvokePermission.Everyone)]
     void pickUpItemServerRpc(Vector3 camPos,Vector3 camForward)
     {
         Debug.DrawRay(camPos, cameraPos.forward, Color.red);
         RaycastHit hit;
-        if (Physics.Raycast(camPos, camForward, out hit, 500))
+        if (Physics.Raycast(camPos, camForward, out hit, 4))
         {
-            if (hit.transform.CompareTag("pickupable") && hit.transform.GetComponentInChildren<gun>().owner == null)
+            if (hit.transform.GetComponentInChildren<Iinteractable>() != null && hit.transform.GetComponentInChildren<gun>().owner == null)
             {
                 tempHit = hit.transform.gameObject;
-                tempHit.transform.GetChild(0).GetComponent<gun>().interaction(this.gameObject,/* IsOwner ? */cameraPos.GetComponent<camera>().gunPos.transform/* : CameraGunPos*/,
-                   cameraPos.GetComponent<camera>().gunAimPos.transform, cameraPos, leftArmRig, rightArmRig, armParent);
-                heldItem = tempHit;
-
-                pickUpItemClientRpc(camPos, camForward);
-            }
-        }
-    }
-
-    [ClientRpc]
-    void pickUpItemClientRpc(Vector3 camPos, Vector3 camForward)
-    {
-        Debug.DrawRay(camPos, camForward, Color.red);
-        RaycastHit hit;
-        if (Physics.Raycast(camPos, camForward, out hit, 500))
-        {
-            if (hit.transform.CompareTag("pickupable") && hit.transform.GetComponentInChildren<gun>().owner == null)
-            {
-                tempHit = hit.transform.gameObject;
-                tempHit.transform.GetChild(0).GetComponent<gun>().interaction(this.gameObject,/* IsOwner ? */cameraPos.GetComponent<camera>().gunPos.transform/* : CameraGunPos*/,
+                tempHit.transform.GetComponentInChildren<Iinteractable>().interaction(this.gameObject,/* IsOwner ? */cameraPos.GetComponent<camera>().gunPos.transform/* : CameraGunPos*/,
                    cameraPos.GetComponent<camera>().gunAimPos.transform, cameraPos, leftArmRig, rightArmRig, armParent);
                 heldItem = tempHit;
             }
@@ -450,35 +608,13 @@ public class playerGamer : NetworkBehaviour
     }
 
 
-    [ServerRpc]
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
     void dropItemServerRpc()
     {
 
-        //heldItem.transform.SetParent(null);
-        if (IsHost)
-        {
-            heldItem.GetComponentInChildren<gun>().drop();
-            heldItem = null;
-        }
-        leftArmRig.GetComponent<ChainIKConstraint>().data.target = defaultLeftArmTarget;
-        rightArmRig.GetComponent<ChainIKConstraint>().data.target = defaultRightArmTarget;
+        heldItem.GetComponentInChildren<gun>().drop();
+        heldItem = null;
 
-
-        armParent.gameObject.SetActive(false);
-        armParent.gameObject.SetActive(true);
-        dropItemClientRpc();
-    }
-
-    [ClientRpc]
-    void dropItemClientRpc()
-    {
-        //if (IsOwner) { return; }
-        if (heldItem != null)
-        {
-            heldItem.GetComponentInChildren<gun>().drop();
-            heldItem = null;
-        }
-        
         leftArmRig.GetComponent<ChainIKConstraint>().data.target = defaultLeftArmTarget;
         rightArmRig.GetComponent<ChainIKConstraint>().data.target = defaultRightArmTarget;
 

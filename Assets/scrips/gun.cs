@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Animations.Rigging;
 using UnityEngine.InputSystem;
 
-public class gun : NetworkBehaviour
+public class gun : NetworkBehaviour, Iinteractable
 {
 
     public GameObject owner;
@@ -83,9 +83,10 @@ public class gun : NetworkBehaviour
         Ray ray = new Ray(barrel.position, barrel.right);
         if (Physics.Raycast(ray, out RaycastHit hit, maxShotDistance, playerLayer))
         {
-            if (hit.transform.gameObject.CompareTag("player"))
+            if (hit.transform.gameObject.CompareTag("Player"))
             {
-                hit.transform.GetComponent<playerGamer>().damage(shotDamage);
+                hit.transform.GetComponentInChildren<playerGamer>().damage(shotDamage,0,owner.GetComponentInParent<NetworkObject>().OwnerClientId);
+                return;
             }
         }
     }
@@ -171,22 +172,22 @@ public class gun : NetworkBehaviour
 
     }
 
-    [Rpc(SendTo.Server,InvokePermission = RpcInvokePermission.Everyone)]
+    [Rpc(SendTo.Everyone,InvokePermission = RpcInvokePermission.Everyone)]
     void aimServerRpc(float AdsPos)
     {
         adsPos = AdsPos;
         transform.position = Vector3.Lerp(transform.position, gunAimPos.position, 0.4f);
         
-        aimClientRpc(AdsPos);
+        //aimClientRpc(AdsPos);
     }
 
-    [Rpc(SendTo.ClientsAndHost)]
-    void aimClientRpc(float AdsPos)
-    {
-        if (owner.transform.parent.GetComponent<NetworkObject>().OwnerClientId == NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<NetworkObject>().OwnerClientId) { return; }
-        adsPos = AdsPos;
-        transform.position = Vector3.Lerp(transform.position, gunAimPos.position, 0.4f);
-    }
+    //[Rpc(SendTo.ClientsAndHost)]
+    //void aimClientRpc(float AdsPos)
+    //{
+    //    if (owner == null || owner.transform.parent.GetComponent<NetworkObject>().OwnerClientId == NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<NetworkObject>().OwnerClientId) { return; }
+    //    adsPos = AdsPos;
+    //    transform.position = Vector3.Lerp(transform.position, gunAimPos.position, 0.4f);
+    //}
 
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
@@ -203,7 +204,7 @@ public class gun : NetworkBehaviour
         transform.position = Vector3.Lerp(current, target, amount);
     }
 
-    public void interaction(GameObject ownerI, Transform gunPosI, Transform gunAimPosI, Transform ownerCameraPos, GameObject leftArmRig, GameObject rightArmRig, GameObject armParent)
+    void Iinteractable.interaction(GameObject ownerI, Transform gunPosI, Transform gunAimPosI, Transform ownerCameraPos, GameObject leftArmRig, GameObject rightArmRig, GameObject armParent)
     {
         owner = ownerI;
         gunPos = gunPosI;

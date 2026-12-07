@@ -34,7 +34,7 @@ public class zommieBrain : MonoBehaviour
         if (Vector3.Distance(transform.position,nearestGuy.transform.position) < attackRange && nearestGuy.GetComponentInChildren<playerGamer>() != null)
         {
             Debug.Log($"attacked {nearestGuy.name}");
-            nearestGuy.GetComponent<playerGamer>().damage(damageAmount);
+            nearestGuy.GetComponent<playerGamer>().damage(damageAmount,1);
         }
     }
 

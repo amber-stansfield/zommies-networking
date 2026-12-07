@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using TMPro;
@@ -36,7 +37,8 @@ public class serverManager : NetworkBehaviour
     [SerializeField] GameObject mainMenuHolder;
     [SerializeField] GameObject subMenuHolder;
 
-    private string joinCode;
+    public environmentScrip environment;
+    public string joinCode;
 
     private bool gameInProgress;
 
@@ -44,13 +46,14 @@ public class serverManager : NetworkBehaviour
 
     [SerializeField] Transform colourSelection, exampleImage;
 
-    public Color selectedColour = new Color(0, 0, 0, 0);
+    public Color selectedColour = new Color(0, 0, 0);
 
-    public struct PlayerData
+    public class PlayerData
     {
         public string name;
         public string clientID;
         public Color Colour;
+        public int Score;
     }
     [SerializeField] public  Dictionary<ulong, PlayerData> players = new();
 
@@ -111,7 +114,8 @@ public class serverManager : NetworkBehaviour
         {
             clientID = AuthenticationService.Instance.PlayerId,
             name = playerName,
-            Colour = selectedColour
+            Colour = selectedColour,
+            Score = 0
         };
 
         inGameUserList.text += $"\n{players[0].name}";
@@ -145,7 +149,7 @@ public class serverManager : NetworkBehaviour
             errorMessageText.text = "name must be between 3 and 10 characters long";
             return false;
         }
-        else if (selectedColour == new Color(0, 0, 0, 0))
+        else if (selectedColour == new Color(0, 0, 0))
         {
 
             errorMessageText.color = Color.red;
@@ -167,7 +171,6 @@ private async Task<bool> StartClientWithRelay(string joinCode)
         NetworkManager.Singleton.GetComponent<UnityTransport>().SetRelayServerData((relayServerData));
         mainMenuHolder.SetActive(false);
         subMenuHolder.SetActive(true);
-        //askforConnectedClientsServerRpc(name);
 
         return !string.IsNullOrEmpty(joinCode) && NetworkManager.Singleton.StartClient();
 
@@ -203,7 +206,8 @@ private async Task<bool> StartClientWithRelay(string joinCode)
         {
             clientID = playerId,
             name = name,
-            Colour = colour
+            Colour = colour,
+            Score = 0
         };
 
         Debug.Log($" utter gaming {players[senderId].clientID}, {players[senderId].name}, {players[senderId].Colour}");
@@ -233,7 +237,8 @@ private async Task<bool> StartClientWithRelay(string joinCode)
             {
                 clientID = playerIds[i].ToString(),
                 name = names[i].ToString(),
-                Colour = colours[i]
+                Colour = colours[i],
+                Score = 0
             };
             inGameUserList.text += $"\n{names[i]}";
         }
@@ -284,6 +289,7 @@ private async Task<bool> StartClientWithRelay(string joinCode)
         {
             yield return new WaitForEndOfFrame();
         }
+        environment = FindAnyObjectByType<environmentScrip>();
         spawnDudesServerRpc();
 
     }
@@ -302,23 +308,21 @@ private async Task<bool> StartClientWithRelay(string joinCode)
             networkObject.SpawnAsPlayerObject(client.Key);
 
 
-            //int plap = UnityEngine.Random.Range(0, 1);
-            //if (plap == 0)
-            //{
-            //    networkObject.transform.position = new Vector3(2.81999993f, 1.07000005f, -23.75f);
-            //}
-            //else
-            //{
-            //    networkObject.transform.position = new Vector3(6.11999989f, 1.07000005f, -22.3899994f);
-            //}
-
-
             Debug.Log($" what poppin {/*NetworkManager.Singleton */players[OwnerClientId].name /*transform.GetChild(0).GetComponentInChildren<TMP_Text>().text*/}");
             i++;
         }
         gameInProgress = true;
         SetNamePlatesServerRpc();
     }
+
+    [Rpc(SendTo.Server,InvokePermission = RpcInvokePermission.Everyone)]
+    public void addScoreRpc(ulong playerID)
+    {
+        players[playerID].Score++;
+        Debug.Log($"{players[playerID].name}'s score: {players[playerID].Score}");
+    }
+
+
 
     IEnumerator SetNamePlateCaller()
     {
@@ -336,31 +340,12 @@ private async Task<bool> StartClientWithRelay(string joinCode)
             try
             {
 
-                client.Value.PlayerObject.transform.GetChild(0).GetComponentInChildren<TMP_Text>().text = players[client.Key].name;
-                client.Value.PlayerObject.transform.GetChild(0).GetComponentInChildren<TMP_Text>().color = players[client.Key].Colour;
+                client.Value.PlayerObject.transform.GetComponentInChildren<TMP_Text>().text = players[client.Key].name;
+                client.Value.PlayerObject.transform.GetComponentInChildren<TMP_Text>().color = players[client.Key].Colour;
             }
             catch (NullReferenceException) { }
             i++;
         }
-        //SetNamePlatesClientRpc();
-    }
-
-    [ClientRpc]
-    void SetNamePlatesClientRpc()
-    {
-        int i = 0;
-        foreach (var client in NetworkManager.Singleton.ConnectedClients)
-        {
-            Debug.Log($"shlapper2 {players[client.Key].name}");
-            try
-            {
-                client.Value.PlayerObject.transform.GetChild(0).GetComponentInChildren<TMP_Text>().text = players[client.Key].name;
-                client.Value.PlayerObject.transform.GetChild(0).GetComponentInChildren<TMP_Text>().color = players[client.Key].Colour;
-            }
-            catch (NullReferenceException) { }
-            i++;
-        }
-
     }
 
 
@@ -368,22 +353,6 @@ private async Task<bool> StartClientWithRelay(string joinCode)
     {
         NetworkManager.SceneManager.LoadScene("OutdoorsScene",LoadSceneMode.Single);
     }
-
-    //private void StartButtons()
-    //{
-    //    if (GUILayout.Button("Host")) StartRelay();
-    //}
-
-    //private void statusLabels()
-    //{
-    //    var mode = m_NetworkManager.IsHost ?
-    //        "Host" : m_NetworkManager.IsServer ? "Server" : "Client";
-
-    //    GUILayout.Label("Transport: " +
-    //        m_NetworkManager.NetworkConfig.NetworkTransport.GetType().Name);
-    //    GUILayout.Label("Mode: " + mode);
-    //}
-
 
     public void selectOrange()
     {
